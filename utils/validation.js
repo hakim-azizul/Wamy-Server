@@ -53,7 +53,11 @@ export function validateSupervisor(body) {
   return { value: { name, email, password, phone }, errors };
 }
 
-/** Supervisor -> student. Lightweight account only; the student fills in details later. */
+/**
+ * Supervisor -> student. Lightweight account only: name, email, password, phone.
+ * Room/flat are NOT collected at creation — office roles assign them later via
+ * the office edit flow. Any room/flat keys sent here are ignored.
+ */
 export function validateStudent(body) {
   const errors = [];
   const name = readString(body, "name", errors);
@@ -61,13 +65,11 @@ export function validateStudent(body) {
   const password = readString(body, "password", errors);
   // Phone is required on student registration and stored on the user record.
   const phone = readString(body, "phone", errors);
-  const roomNumber = readString(body, "roomNumber", errors);
-  const flatNumber = readString(body, "flatNumber", errors);
 
   if (!EMAIL_PATTERN.test(email)) errors.push("A valid email is required.");
   if (password && password.length < 8) errors.push("Password must be at least 8 characters.");
 
-  return { value: { name, email, password, phone, roomNumber, flatNumber }, errors };
+  return { value: { name, email, password, phone }, errors };
 }
 
 export function validateScore(body) {

@@ -94,8 +94,9 @@ export async function createUser({
   // student-only fields: never attach these to manager / supervisor accounts.
   if (role === "student") {
     patch.score = config.initialReviewScore;
-    patch.roomNumber = roomNumber;
-    patch.flatNumber = flatNumber;
+    // Unassigned at creation — office roles set these later via the edit API.
+    patch.roomNumber = roomNumber || null;
+    patch.flatNumber = flatNumber || null;
   }
 
   const doc = await userCollection().findOneAndUpdate(
