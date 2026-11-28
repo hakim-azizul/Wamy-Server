@@ -8,6 +8,7 @@ import {
   upsertStudentSection,
 } from "../services/studentDetails.js";
 import {
+  OFFICE_EDITABLE_FIELDS,
   validatePartialSection,
   validateSection,
 } from "../utils/studentDetailsValidation.js";
@@ -87,6 +88,26 @@ router.patch("/:userId/details", verifyUser, isManagerOrSupervisor, async (req, 
   }
 
   const { section, fields } = req.body ?? {};
+
+  // Strict field-level ownership: office roles may only touch office-managed fields.
+  const suppliedFields =
+    fields && typeof fields === "object" && !Array.isArray(fields)
+      ? Object.keys(fields)
+      : [];
+  const forbidden = suppliedFields.filter(
+    (field) => !OFFICE_EDITABLE_FIELDS.includes(field),
+  );
+  if (section !== "personal" || forbidden.length > 0) {
+    return res.status(403).json({
+      error: "Forbidden",
+      message:
+        "Supervisors and managers may only edit office-managed fields (passport number, passport expiry, iqama expiry). Student-owned sections are edited by the student.",
+    });
+  }
+  if (suppliedFields.length === 0) {
+    return validationError(res, ["No editable office fields were supplied."]);
+  }
+
   const { value, errors } = validatePartialSection(section, fields, {
     actorRole: req.user.role,
   });

@@ -6,6 +6,9 @@ export const PASSPORT_FIELDS = Object.freeze([
   "iqamaExpiryDate",
 ]);
 
+/** The ONLY fields supervisors/managers may edit on a student's detail documents. */
+export const OFFICE_EDITABLE_FIELDS = PASSPORT_FIELDS;
+
 const ENUMS = {
   gender: ["male", "female"],
   currentLevel: ["level_1", "level_2", "level_3", "level_4", "level_5"],
@@ -284,6 +287,13 @@ export function validatePartialSection(section, fields, { actorRole } = {}) {
     }
     if (PASSPORT_FIELDS.includes(field) && actorRole === "student") {
       errors.push(`${field} can only be changed by a supervisor or manager.`);
+      continue;
+    }
+    if (
+      actorRole !== "student" &&
+      !OFFICE_EDITABLE_FIELDS.includes(field)
+    ) {
+      errors.push(`${field} is owned by the student and cannot be changed by ${actorRole}.`);
       continue;
     }
     if (!(field in kinds)) {
