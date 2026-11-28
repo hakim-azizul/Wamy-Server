@@ -15,9 +15,9 @@ const ENUMS = {
   progressSystem: ["hours", "term"],
 };
 
-/** Passport numbers are normalized to lowercase (with surrounding whitespace removed). */
+/** Passport/ID numbers are only trimmed — exact letter casing is preserved. */
 const normalizePassport = (value) =>
-  typeof value === "string" ? value.trim().toLowerCase() : "";
+  typeof value === "string" ? value.trim() : "";
 
 function readEnum(body, field, errors, { required = true } = {}) {
   const value = body?.[field];
