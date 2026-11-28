@@ -79,5 +79,3 @@ export function buildTransactionFilter({ role, userId, query }) {
   }
   return { filter };
 }
-
-export { ObjectId };

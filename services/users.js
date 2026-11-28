@@ -21,20 +21,9 @@ export function toSafeUser(doc) {
   };
 }
 
-export async function findUserByEmail(email) {
-  return userCollection().findOne({ email: normalizeEmail(email) });
-}
-
 export async function findUserById(id) {
   if (!ObjectId.isValid(id)) return null;
   return userCollection().findOne({ _id: new ObjectId(id) });
-}
-
-/** Better Auth credential record containing the password hash for a user. */
-export async function findCredentialByUserId(userId) {
-  const id = typeof userId === "string" ? new ObjectId(userId) : userId;
-  if (!ObjectId.isValid(id)) return null;
-  return accountCollection().findOne({ userId: id, providerId: "credential" });
 }
 
 /**
@@ -148,7 +137,7 @@ export async function promoteSupervisorToManager(id) {
  * Delete a user and every record tied to them:
  * - the Better Auth `user` document,
  * - all `account` and `session` records for that userId,
- * - all 5 modular student detail documents when the user was a student.
+ * - all 4 modular student detail documents plus their score transactions when the user was a student.
  * Returns the deleted safe user, or null when the id was invalid/missing.
  */
 export async function deleteUserCascade(id, role) {

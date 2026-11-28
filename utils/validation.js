@@ -28,17 +28,6 @@ export function readDate(body, field, errors) {
   return date;
 }
 
-export function validateLogin(body) {
-  const errors = [];
-  const email = normalizeEmail(body?.email);
-  const password = typeof body?.password === "string" ? body.password : "";
-
-  if (!EMAIL_PATTERN.test(email)) errors.push("A valid email is required.");
-  if (!password) errors.push("Password is required.");
-
-  return { value: { email, password }, errors };
-}
-
 /** Manager -> supervisor. Only common user fields are accepted. */
 export function validateSupervisor(body) {
   const errors = [];
