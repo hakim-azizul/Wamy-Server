@@ -8,8 +8,6 @@ export const PASSPORT_FIELDS = Object.freeze([
 
 const ENUMS = {
   gender: ["male", "female"],
-  religion: ["muslim", "christian", "other"],
-  maritalStatus: ["single", "married", "divorced", "widowed"],
   currentLevel: ["level_1", "level_2", "level_3", "level_4", "level_5"],
   progressSystem: ["hours", "term"],
 };
@@ -24,16 +22,6 @@ function readEnum(body, field, errors, { required = true } = {}) {
     if (required) errors.push(`${field} is required.`);
     return null;
   }
-  if (typeof value !== "string" || !ENUMS[field]?.includes(value)) {
-    errors.push(`${field} has an invalid value.`);
-    return null;
-  }
-  return value;
-}
-
-function readNullableEnum(body, field, errors) {
-  const value = body?.[field];
-  if (value === undefined || value === null || value === "") return null;
   if (typeof value !== "string" || !ENUMS[field]?.includes(value)) {
     errors.push(`${field} has an invalid value.`);
     return null;
@@ -90,8 +78,13 @@ function readNullableStringArray(body, field, errors) {
 
 /** Canonical user-derived fields and the English name are never written from details forms. */
 const CANONICAL_USER_FIELDS = new Set([
-  "_id", "userId", "email", "name", "fullNameEn", "roomNumber", "flatNumber",
+  "_id", "userId", "email", "name", "fullNameEn", "roomNumber", "flatNumber", "phone",
   "status", "role", "password", "score", "isCompleted", "createdAt", "updatedAt",
+]);
+
+/** Permanently removed fields — ignored on writes instead of reviving stale data. */
+export const OBSOLETE_DETAIL_FIELDS = new Set([
+  "religion", "maritalStatus", "detailedAddress", "personalEmail",
 ]);
 
 function validatePersonal(body, errors, { canEditPassport }) {
@@ -101,11 +94,6 @@ function validatePersonal(body, errors, { canEditPassport }) {
     birthDate: readDate(body, "birthDate", errors),
     gender: readEnum(body, "gender", errors),
     nationality: readString(body, "nationality", errors),
-    religion: readNullableEnum(body, "religion", errors),
-    maritalStatus: readEnum(body, "maritalStatus", errors),
-    detailedAddress: readString(body, "detailedAddress", errors),
-    phone: readString(body, "phone", errors),
-    personalEmail: readString(body, "personalEmail", errors),
     universityEmail: readNullableText(body, "universityEmail", errors),
     emergencyContactName: readString(body, "emergencyContactName", errors),
     emergencyPhone: readString(body, "emergencyPhone", errors),
@@ -189,8 +177,7 @@ const FIELD_KINDS = {
   personal: {
     fullNameAr: "text", passport: "passport",
     passportExpiryDate: "date", iqamaExpiryDate: "date", universityStudentId: "text",
-    birthDate: "date", gender: "enum", nationality: "text", religion: "nullableEnum",
-    maritalStatus: "enum", detailedAddress: "text", phone: "text", personalEmail: "text",
+    birthDate: "date", gender: "enum", nationality: "text",
     universityEmail: "nullableText", emergencyContactName: "text", emergencyPhone: "text",
   },
   academic: {
@@ -289,6 +276,8 @@ export function validatePartialSection(section, fields, { actorRole } = {}) {
   const value = {};
 
   for (const [field, raw] of Object.entries(input)) {
+    // Silently ignore removed fields so stale clients cannot reintroduce them.
+    if (OBSOLETE_DETAIL_FIELDS.has(field)) continue;
     if (CANONICAL_USER_FIELDS.has(field)) {
       errors.push(`${field} belongs to the user record and cannot be edited here.`);
       continue;

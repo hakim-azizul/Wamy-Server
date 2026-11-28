@@ -59,7 +59,8 @@ export function validateStudent(body) {
   const name = readString(body, "name", errors);
   const email = normalizeEmail(body?.email);
   const password = readString(body, "password", errors);
-  const phone = readString(body, "phone", errors, { required: false }) || null;
+  // Phone is required on student registration and stored on the user record.
+  const phone = readString(body, "phone", errors);
   const roomNumber = readString(body, "roomNumber", errors);
   const flatNumber = readString(body, "flatNumber", errors);
 

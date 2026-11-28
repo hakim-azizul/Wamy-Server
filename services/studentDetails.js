@@ -1,5 +1,10 @@
 import { ObjectId } from "mongodb";
 import { SECTION_KEYS, studentDetailsCollection } from "../db.js";
+import { OBSOLETE_DETAIL_FIELDS } from "../utils/studentDetailsValidation.js";
+
+/** Remove permanently retired fields from stored documents on every write. */
+const unsetObsolete = () =>
+  Object.fromEntries([...OBSOLETE_DETAIL_FIELDS].map((field) => [field, ""]));
 import { findUserById } from "./users.js";
 
 function toClientDoc(doc) {
@@ -42,6 +47,7 @@ export async function getStudentBundle(userId) {
         email: account.email,
         roomNumber: account.roomNumber ?? null,
         flatNumber: account.flatNumber ?? null,
+        phone: account.phone ?? null,
       }
     : null;
 
@@ -63,6 +69,7 @@ export async function upsertStudentSection(userId, section, value) {
     filter,
     {
       $set: { ...value, userId: objectId, isCompleted: true, updatedAt: now },
+      $unset: unsetObsolete(),
       $setOnInsert: { createdAt: now },
     },
     { upsert: true },
@@ -85,6 +92,7 @@ export async function patchStudentSection(userId, section, fields) {
     filter,
     {
       $set: { ...fields, updatedAt: now },
+      $unset: unsetObsolete(),
       $setOnInsert: { userId: objectId, createdAt: now, isCompleted: false },
     },
     { upsert: true },
