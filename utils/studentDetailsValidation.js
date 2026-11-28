@@ -1,26 +1,30 @@
 import { readDate, readString } from "./validation.js";
 
+export const PASSPORT_FIELDS = Object.freeze([
+  "passport",
+  "passportExpiryDate",
+  "iqamaExpiryDate",
+]);
+
 const ENUMS = {
   gender: ["male", "female"],
   religion: ["muslim", "christian", "other"],
   maritalStatus: ["single", "married", "divorced", "widowed"],
   currentLevel: ["level_1", "level_2", "level_3", "level_4", "level_5"],
-  studyType: ["general", "private", "external"],
-  enrollmentStatus: ["regular", "probation", "suspended", "graduated"],
-  scholarshipStatus: ["none", "partial", "full"],
+  progressSystem: ["hours", "term"],
 };
 
 /** Passport numbers are normalized to lowercase (with surrounding whitespace removed). */
 const normalizePassport = (value) =>
   typeof value === "string" ? value.trim().toLowerCase() : "";
 
-function readEnum(body, field, errors, { required = true, nullable = false } = {}) {
+function readEnum(body, field, errors, { required = true } = {}) {
   const value = body?.[field];
   if (value === undefined || value === null || value === "") {
     if (required) errors.push(`${field} is required.`);
     return null;
   }
-  if (typeof value !== "string" || !ENUMS[field].includes(value)) {
+  if (typeof value !== "string" || !ENUMS[field]?.includes(value)) {
     errors.push(`${field} has an invalid value.`);
     return null;
   }
@@ -30,7 +34,7 @@ function readEnum(body, field, errors, { required = true, nullable = false } = {
 function readNullableEnum(body, field, errors) {
   const value = body?.[field];
   if (value === undefined || value === null || value === "") return null;
-  if (typeof value !== "string" || !ENUMS[field].includes(value)) {
+  if (typeof value !== "string" || !ENUMS[field]?.includes(value)) {
     errors.push(`${field} has an invalid value.`);
     return null;
   }
@@ -61,43 +65,38 @@ function readNumber(body, field, errors, { required = true } = {}) {
   return number;
 }
 
-function readNullableNumber(body, field, errors) {
+function readStringArray(body, field, errors, { required = true } = {}) {
   const value = body?.[field];
-  if (value === undefined || value === null || value === "") return null;
-  const number = typeof value === "number" ? value : Number(value);
-  if (!Number.isFinite(number)) {
-    errors.push(`${field} must be a finite number.`);
-    return null;
-  }
-  return number;
-}
-
-/** Required when `required`, otherwise null when empty. Always a string[] when present. */
-function readStringArray(body, field, errors, { required = true, nullable = false } = {}) {
-  const value = body?.[field];
-  if (value === undefined || value === null || value === "" || (Array.isArray(value) && value.length === 0)) {
-    if (required) errors.push(`${field} must contain at least one value.`);
-    return nullable ? null : [];
-  }
   if (!Array.isArray(value)) {
     errors.push(`${field} must be an array of strings.`);
-    return nullable ? null : [];
+    return [];
   }
-  const cleaned = value.filter((item) => typeof item === "string" && item.trim() !== "").map((item) => item.trim());
-  if (required && cleaned.length === 0) errors.push(`${field} must contain at least one value.`);
+  const cleaned = value
+    .filter((item) => typeof item === "string" && item.trim() !== "")
+    .map((item) => item.trim());
+  if (required && cleaned.length === 0) {
+    errors.push(`${field} must contain at least one value.`);
+  }
   return cleaned;
 }
 
-function validatePersonal(body, errors) {
-  const passport = normalizePassport(body?.passport);
-  if (!passport) errors.push("passport is required.");
+function readNullableStringArray(body, field, errors) {
+  const value = body?.[field];
+  if (value === undefined || value === null || value === "" || (Array.isArray(value) && value.length === 0)) {
+    return null;
+  }
+  return readStringArray(body, field, errors, { required: false });
+}
 
-  return {
+/** Canonical user-derived fields and the English name are never written from details forms. */
+const CANONICAL_USER_FIELDS = new Set([
+  "_id", "userId", "email", "name", "fullNameEn", "roomNumber", "flatNumber",
+  "status", "role", "password", "score", "isCompleted", "createdAt", "updatedAt",
+]);
+
+function validatePersonal(body, errors, { canEditPassport }) {
+  const value = {
     fullNameAr: readString(body, "fullNameAr", errors),
-    fullNameEn: readString(body, "fullNameEn", errors),
-    passport,
-    passportExpiryDate: readDate(body, "passportExpiryDate", errors),
-    iqamaExpiryDate: readDate(body, "iqamaExpiryDate", errors),
     universityStudentId: readString(body, "universityStudentId", errors),
     birthDate: readDate(body, "birthDate", errors),
     gender: readEnum(body, "gender", errors),
@@ -111,17 +110,27 @@ function validatePersonal(body, errors) {
     emergencyContactName: readString(body, "emergencyContactName", errors),
     emergencyPhone: readString(body, "emergencyPhone", errors),
   };
+
+  // Students cannot modify passport / iqama fields — the server simply omits them.
+  if (canEditPassport) {
+    const passport = normalizePassport(body?.passport);
+    if (!passport) errors.push("passport is required.");
+    value.passport = passport;
+    value.passportExpiryDate = readDate(body, "passportExpiryDate", errors);
+    value.iqamaExpiryDate = readDate(body, "iqamaExpiryDate", errors);
+  }
+  return value;
 }
 
 function validateAcademic(body, errors) {
   return {
+    universityName: readString(body, "universityName", errors),
     faculty: readString(body, "faculty", errors),
     department: readString(body, "department", errors),
     currentLevel: readEnum(body, "currentLevel", errors),
     currentSemester: readString(body, "currentSemester", errors),
-    studyType: readEnum(body, "studyType", errors),
-    enrollmentStatus: readEnum(body, "enrollmentStatus", errors),
-    gpa: readNumber(body, "gpa", errors),
+    grade: readString(body, "grade", errors),
+    progressSystem: readEnum(body, "progressSystem", errors),
     completedCredits: readNumber(body, "completedCredits", errors),
     remainingCredits: readNumber(body, "remainingCredits", errors),
     enrollmentDate: readDate(body, "enrollmentDate", errors),
@@ -134,37 +143,24 @@ function validateAcademic(body, errors) {
 function validateSkills(body, errors) {
   return {
     languages: readStringArray(body, "languages", errors),
-    computerAndProgrammingSkills: readStringArray(body, "computerAndProgrammingSkills", errors, { required: false, nullable: true }),
-    softSkills: readStringArray(body, "softSkills", errors, { required: false, nullable: true }),
-    artisticTalents: readStringArray(body, "artisticTalents", errors, { required: false, nullable: true }),
-    sportsTalents: readStringArray(body, "sportsTalents", errors, { required: false, nullable: true }),
+    computerAndProgrammingSkills: readStringArray(body, "computerAndProgrammingSkills", errors),
+    softSkills: readStringArray(body, "softSkills", errors),
+    artisticTalents: readStringArray(body, "artisticTalents", errors),
+    sportsTalents: readStringArray(body, "sportsTalents", errors),
     hobbiesAndInterests: readStringArray(body, "hobbiesAndInterests", errors),
-    trainingCourses: readStringArray(body, "trainingCourses", errors, { required: false, nullable: true }),
-    professionalCertificates: readStringArray(body, "professionalCertificates", errors, { required: false, nullable: true }),
-    practicalExperience: readStringArray(body, "practicalExperience", errors, { required: false, nullable: true }),
+    trainingCourses: readNullableStringArray(body, "trainingCourses", errors),
+    professionalCertificates: readNullableStringArray(body, "professionalCertificates", errors),
+    practicalExperience: readNullableStringArray(body, "practicalExperience", errors),
   };
 }
 
 function validateAchievements(body, errors) {
   return {
-    academicAwards: readStringArray(body, "academicAwards", errors, { required: false, nullable: true }),
-    competitions: readStringArray(body, "competitions", errors, { required: false, nullable: true }),
-    studentActivities: readStringArray(body, "studentActivities", errors, { required: false, nullable: true }),
-    volunteering: readStringArray(body, "volunteering", errors, { required: false, nullable: true }),
-    publicationsAndResearch: readStringArray(body, "publicationsAndResearch", errors, { required: false, nullable: true }),
-  };
-}
-
-function validateAdditional(body, errors) {
-  const provider = body?.scholarshipProvider;
-  if (typeof provider !== "string") errors.push("scholarshipProvider must be a string.");
-
-  return {
-    iqScore: readNullableNumber(body, "iqScore", errors),
-    aptitudeTestScores: readNullableText(body, "aptitudeTestScores", errors),
-    scholarshipStatus: readEnum(body, "scholarshipStatus", errors),
-    scholarshipProvider: typeof provider === "string" ? provider.trim() : "",
-    generalNotes: readNullableText(body, "generalNotes", errors),
+    academicAwards: readNullableStringArray(body, "academicAwards", errors),
+    competitions: readNullableStringArray(body, "competitions", errors),
+    studentActivities: readNullableStringArray(body, "studentActivities", errors),
+    volunteering: readNullableStringArray(body, "volunteering", errors),
+    publicationsAndResearch: readNullableStringArray(body, "publicationsAndResearch", errors),
   };
 }
 
@@ -173,60 +169,49 @@ const VALIDATORS = {
   academic: validateAcademic,
   skills: validateSkills,
   achievements: validateAchievements,
-  additional: validateAdditional,
 };
 
-export function validateSection(section, body) {
+export function validateSection(section, body, { actorRole } = {}) {
   const errors = [];
-  const validator = VALIDATORS[section];
-  if (!validator) {
+  if (!VALIDATORS[section]) {
     return { value: null, errors: [`Unknown section '${section}'.`] };
   }
-  const value = validator(body ?? {}, errors);
+  const options = { canEditPassport: actorRole !== "student" };
+  const value = VALIDATORS[section](body ?? {}, errors, options);
   return { value, errors };
 }
 
 /**
- * Partial-update validation for manager/supervisor edits.
- * Only fields actually supplied are validated, so untouched values are preserved.
- * Canonical user fields are always rejected here — they are read-only in detail records.
+ * Partial-update validation (office roles). Untouched fields are preserved;
+ * `null` clears a value. Passport fields require an office role via `actorRole`.
  */
-const CANONICAL_USER_FIELDS = new Set([
-  "_id", "userId", "email", "name", "roomNumber", "flatNumber",
-  "status", "role", "password", "score", "isCompleted", "createdAt", "updatedAt",
-]);
-
 const FIELD_KINDS = {
   personal: {
-    fullNameAr: "text", fullNameEn: "text", passport: "passport",
+    fullNameAr: "text", passport: "passport",
     passportExpiryDate: "date", iqamaExpiryDate: "date", universityStudentId: "text",
     birthDate: "date", gender: "enum", nationality: "text", religion: "nullableEnum",
     maritalStatus: "enum", detailedAddress: "text", phone: "text", personalEmail: "text",
     universityEmail: "nullableText", emergencyContactName: "text", emergencyPhone: "text",
   },
   academic: {
-    faculty: "text", department: "text", currentLevel: "enum", currentSemester: "text",
-    studyType: "enum", enrollmentStatus: "enum", gpa: "number", completedCredits: "number",
-    remainingCredits: "number", enrollmentDate: "date", expectedGraduationDate: "date",
+    universityName: "text", faculty: "text", department: "text", currentLevel: "enum",
+    currentSemester: "text", grade: "text", progressSystem: "enum",
+    completedCredits: "number", remainingCredits: "number",
+    enrollmentDate: "date", expectedGraduationDate: "date",
     academicAdvisor: "nullableText", graduationProject: "nullableText",
   },
   skills: {
-    languages: "tags", computerAndProgrammingSkills: "nullableTags", softSkills: "nullableTags",
-    artisticTalents: "nullableTags", sportsTalents: "nullableTags", hobbiesAndInterests: "tags",
+    languages: "requiredTags", computerAndProgrammingSkills: "requiredTags", softSkills: "requiredTags",
+    artisticTalents: "requiredTags", sportsTalents: "requiredTags", hobbiesAndInterests: "requiredTags",
     trainingCourses: "nullableTags", professionalCertificates: "nullableTags", practicalExperience: "nullableTags",
   },
   achievements: {
     academicAwards: "nullableTags", competitions: "nullableTags", studentActivities: "nullableTags",
     volunteering: "nullableTags", publicationsAndResearch: "nullableTags",
   },
-  additional: {
-    iqScore: "nullableNumber", aptitudeTestScores: "nullableText", scholarshipStatus: "enum",
-    scholarshipProvider: "text", generalNotes: "nullableText",
-  },
 };
 
 function coercePartialValue(kind, field, value, errors) {
-  // An explicitly empty value clears the stored field.
   if (value === "" || value === null || value === undefined) return null;
 
   switch (kind) {
@@ -254,8 +239,7 @@ function coercePartialValue(kind, field, value, errors) {
       }
       return date;
     }
-    case "number":
-    case "nullableNumber": {
+    case "number": {
       const number = typeof value === "number" ? value : Number(value);
       if (!Number.isFinite(number)) {
         errors.push(`${field} must be a finite number.`);
@@ -271,6 +255,7 @@ function coercePartialValue(kind, field, value, errors) {
       }
       return value;
     case "tags":
+    case "requiredTags":
     case "nullableTags": {
       const list = Array.isArray(value)
         ? value
@@ -284,6 +269,9 @@ function coercePartialValue(kind, field, value, errors) {
       const cleaned = list
         .filter((item) => typeof item === "string" && item.trim() !== "")
         .map((item) => item.trim());
+      if (kind === "requiredTags" && cleaned.length === 0) {
+        errors.push(`${field} must contain at least one value.`);
+      }
       return cleaned.length ? cleaned : null;
     }
     default:
@@ -292,7 +280,7 @@ function coercePartialValue(kind, field, value, errors) {
   }
 }
 
-export function validatePartialSection(section, fields) {
+export function validatePartialSection(section, fields, { actorRole } = {}) {
   const errors = [];
   const kinds = FIELD_KINDS[section];
   if (!kinds) return { value: null, errors: [`Unknown section '${section}'.`] };
@@ -303,6 +291,10 @@ export function validatePartialSection(section, fields) {
   for (const [field, raw] of Object.entries(input)) {
     if (CANONICAL_USER_FIELDS.has(field)) {
       errors.push(`${field} belongs to the user record and cannot be edited here.`);
+      continue;
+    }
+    if (PASSPORT_FIELDS.includes(field) && actorRole === "student") {
+      errors.push(`${field} can only be changed by a supervisor or manager.`);
       continue;
     }
     if (!(field in kinds)) {

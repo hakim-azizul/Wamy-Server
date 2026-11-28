@@ -18,7 +18,7 @@ export async function isStudentAccount(userId) {
   return Boolean(user && user.role === "student");
 }
 
-/** Fetch all five sections for a student plus a completion count. */
+/** Fetch all four sections for a student plus a completion count. */
 export async function getStudentBundle(userId) {
   const objectId = new ObjectId(userId);
   const entries = await Promise.all(
@@ -33,6 +33,9 @@ export async function getStudentBundle(userId) {
 
   // Canonical account fields always come from Better Auth's `user` document.
   const account = await findUserById(userId);
+
+  // The English full name is sourced from the user/registration record.
+  if (bundle.personal && account) bundle.personal.fullNameEn = account.name;
   const user = account
     ? {
         name: account.name,
@@ -46,7 +49,7 @@ export async function getStudentBundle(userId) {
     userId: String(userId),
     user,
     ...bundle,
-    completionSummary: { completedSections, totalSections: 5 },
+    completionSummary: { completedSections, totalSections: SECTION_KEYS.length },
   };
 }
 

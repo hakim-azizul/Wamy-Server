@@ -19,7 +19,7 @@ function validationError(res, errors) {
   return res.status(400).json({ error: "ValidationError", message: errors.join(" ") });
 }
 
-/** Student: own 5-section bundle with completion summary. */
+/** Student: own 4-section bundle with completion summary. */
 router.get("/me", verifyUser, isStudent, async (req, res) => {
   try {
     return res.json(await getStudentBundle(req.userId));
@@ -49,14 +49,17 @@ router.get("/:userId", verifyUser, async (req, res) => {
   }
 });
 
-/** Student: upsert one of the five sections; completion is set server-side. */
+/** Student: upsert one of the four sections; passport/iqama fields are blocked server-side. */
 router.put("/:section", verifyUser, isStudent, async (req, res) => {
   const { section } = req.params;
   if (!SECTION_KEYS.includes(section)) {
     return validationError(res, [`Unknown section '${section}'.`]);
   }
 
-  const { value, errors } = validateSection(section, req.body);
+  // Students cannot write passport number / passport expiry / iqama expiry.
+  const { value, errors } = validateSection(section, req.body, {
+    actorRole: req.user.role,
+  });
   if (errors.length) return validationError(res, errors);
 
   try {
@@ -84,7 +87,9 @@ router.patch("/:userId/details", verifyUser, isManagerOrSupervisor, async (req, 
   }
 
   const { section, fields } = req.body ?? {};
-  const { value, errors } = validatePartialSection(section, fields);
+  const { value, errors } = validatePartialSection(section, fields, {
+    actorRole: req.user.role,
+  });
   if (errors.length) return validationError(res, errors);
 
   try {

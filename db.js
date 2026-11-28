@@ -7,7 +7,6 @@ export const STUDENT_DETAIL_COLLECTIONS = Object.freeze({
   academic: "student_academic_info",
   skills: "student_skills_talents",
   achievements: "student_achievements",
-  additional: "student_additional_info",
 });
 
 export const SECTION_KEYS = Object.keys(STUDENT_DETAIL_COLLECTIONS);
