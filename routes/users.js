@@ -5,6 +5,7 @@ import {
   deleteUserCascade,
   findUserById,
   listUsers,
+  promoteSupervisorToManager,
   updateStudentScore,
 } from "../services/users.js";
 import {
@@ -118,6 +119,39 @@ router.patch("/:id/score", verifyUser, isManager, async (req, res) => {
     return res.json({ user });
   } catch (err) {
     return handleServerError(res, "Update score", err);
+  }
+});
+
+/** Manager only: promote an existing supervisor to manager. */
+router.patch("/:id/promote", verifyUser, isManager, async (req, res) => {
+  const { id } = req.params;
+
+  if (!isValidObjectId(id)) {
+    return res.status(400).json({ error: "ValidationError", message: "Invalid user id." });
+  }
+  if (id === req.user._id) {
+    return res.status(403).json({ error: "Forbidden", message: "You cannot promote yourself." });
+  }
+
+  try {
+    const target = await findUserById(id);
+    if (!target) {
+      return res.status(404).json({ error: "NotFound", message: "User not found." });
+    }
+    if (target.role !== "supervisor") {
+      return res.status(400).json({
+        error: "ValidationError",
+        message: "Only supervisor accounts can be promoted to manager.",
+      });
+    }
+
+    const user = await promoteSupervisorToManager(id);
+    if (!user) {
+      return res.status(404).json({ error: "NotFound", message: "Supervisor not found." });
+    }
+    return res.json({ message: "Promoted supervisor to manager.", user });
+  } catch (err) {
+    return handleServerError(res, "Promote supervisor", err);
   }
 });
 

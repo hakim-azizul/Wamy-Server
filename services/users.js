@@ -121,6 +121,17 @@ export async function updateStudentScore(id, score) {
   return toSafeUser(result);
 }
 
+/** Promote a supervisor to manager. Returns null when the id/target role is invalid. */
+export async function promoteSupervisorToManager(id) {
+  if (!ObjectId.isValid(id)) return null;
+  const result = await userCollection().findOneAndUpdate(
+    { _id: new ObjectId(id), role: "supervisor" },
+    { $set: { role: "manager", updatedAt: new Date() } },
+    { returnDocument: "after" },
+  );
+  return toSafeUser(result);
+}
+
 /**
  * Delete a user and every record tied to them:
  * - the Better Auth `user` document,
