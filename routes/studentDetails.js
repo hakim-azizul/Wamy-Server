@@ -7,8 +7,11 @@ import {
   patchStudentSection,
   upsertStudentSection,
 } from "../services/studentDetails.js";
+import { updateUserOfficeFields } from "../services/users.js";
 import {
   OFFICE_EDITABLE_FIELDS,
+  OFFICE_USER_FIELDS,
+  validateOfficeUserFields,
   validatePartialSection,
   validateSection,
 } from "../utils/studentDetailsValidation.js";
@@ -88,12 +91,12 @@ router.patch("/:userId/details", verifyUser, isManagerOrSupervisor, async (req, 
   }
 
   const { section, fields } = req.body ?? {};
+  const input =
+    fields && typeof fields === "object" && !Array.isArray(fields) ? fields : {};
 
-  // Strict field-level ownership: office roles may only touch office-managed fields.
-  const suppliedFields =
-    fields && typeof fields === "object" && !Array.isArray(fields)
-      ? Object.keys(fields)
-      : [];
+  // Strict field-level ownership: office roles may only touch office-managed
+  // passport fields (detail collections) or canonical room/flat/phone (user doc).
+  const suppliedFields = Object.keys(input);
   const forbidden = suppliedFields.filter(
     (field) => !OFFICE_EDITABLE_FIELDS.includes(field),
   );
@@ -101,24 +104,40 @@ router.patch("/:userId/details", verifyUser, isManagerOrSupervisor, async (req, 
     return res.status(403).json({
       error: "Forbidden",
       message:
-        "Supervisors and managers may only edit office-managed fields (passport number, passport expiry, iqama expiry). Student-owned sections are edited by the student.",
+        "Supervisors and managers may only edit office-managed fields (passport number/expiry, iqama expiry, room number, flat number, phone). Student-owned sections are edited by the student.",
     });
   }
   if (suppliedFields.length === 0) {
     return validationError(res, ["No editable office fields were supplied."]);
   }
 
-  const { value, errors } = validatePartialSection(section, fields, {
-    actorRole: req.user.role,
-  });
+  const detailInput = Object.fromEntries(
+    suppliedFields
+      .filter((field) => !OFFICE_USER_FIELDS.includes(field))
+      .map((field) => [field, input[field]]),
+  );
+  const { value: userValues, errors: userErrors } = validateOfficeUserFields(input);
+  const { value: detailValues, errors: detailErrors } = validatePartialSection(
+    "personal",
+    detailInput,
+    { actorRole: req.user.role },
+  );
+  const errors = [...userErrors, ...detailErrors];
   if (errors.length) return validationError(res, errors);
 
   try {
-    const { section: saved, bundle } = await patchStudentSection(userId, section, value);
+    let saved = null;
+    if (Object.keys(detailValues).length > 0) {
+      saved = (await patchStudentSection(userId, "personal", detailValues)).section;
+    }
+    if (Object.keys(userValues).length > 0) {
+      await updateUserOfficeFields(userId, userValues);
+    }
+    const bundle = await getStudentBundle(userId);
     return res.json({ section: saved, ...bundle });
   } catch (err) {
-    console.error("Patch student section failed:", err);
-    return res.status(500).json({ error: "InternalServerError", message: "Could not update section." });
+    console.error("Patch office fields failed:", err);
+    return res.status(500).json({ error: "InternalServerError", message: "Could not update office fields." });
   }
 });
 

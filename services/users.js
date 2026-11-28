@@ -111,6 +111,17 @@ export async function listUsers(filter = {}) {
   return docs.map(toSafeUser);
 }
 
+/** Office roles may update room/flat/phone on the canonical student `user` document. */
+export async function updateUserOfficeFields(id, fields) {
+  if (!ObjectId.isValid(id)) return null;
+  const result = await userCollection().findOneAndUpdate(
+    { _id: new ObjectId(id), role: "student" },
+    { $set: { ...fields, updatedAt: new Date() } },
+    { returnDocument: "after" },
+  );
+  return toSafeUser(result);
+}
+
 export async function updateStudentScore(id, score) {
   if (!ObjectId.isValid(id)) return null;
   const result = await userCollection().findOneAndUpdate(

@@ -6,8 +6,30 @@ export const PASSPORT_FIELDS = Object.freeze([
   "iqamaExpiryDate",
 ]);
 
-/** The ONLY fields supervisors/managers may edit on a student's detail documents. */
-export const OFFICE_EDITABLE_FIELDS = PASSPORT_FIELDS;
+/** Canonical `user` fields that office roles may edit (room / flat / phone). */
+export const OFFICE_USER_FIELDS = Object.freeze(["roomNumber", "flatNumber", "phone"]);
+
+/** Fields supervisors/managers may edit: passport details + canonical user contact fields. */
+export const OFFICE_EDITABLE_FIELDS = Object.freeze([
+  ...PASSPORT_FIELDS,
+  ...OFFICE_USER_FIELDS,
+]);
+
+/** Validate office edits to canonical user fields (trim only, non-empty required). */
+export function validateOfficeUserFields(fields) {
+  const errors = [];
+  const value = {};
+  for (const field of OFFICE_USER_FIELDS) {
+    if (!(field in fields)) continue;
+    const raw = fields[field];
+    if (typeof raw !== "string" || raw.trim() === "") {
+      errors.push(`${field} must be a non-empty string.`);
+      continue;
+    }
+    value[field] = raw.trim();
+  }
+  return { value, errors };
+}
 
 const ENUMS = {
   gender: ["male", "female"],
