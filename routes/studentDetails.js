@@ -9,8 +9,8 @@ import {
 } from "../services/studentDetails.js";
 import { updateUserOfficeFields } from "../services/users.js";
 import {
-  OFFICE_EDITABLE_FIELDS,
   OFFICE_USER_FIELDS,
+  PASSPORT_FIELDS,
   validateOfficeUserFields,
   validatePartialSection,
   validateSection,
@@ -77,10 +77,11 @@ router.put("/:section", verifyUser, isStudent, async (req, res) => {
 });
 
 /**
- * Manager/supervisor: partial edit of one student's detail section.
- * Body: { section: 'personal'|..., fields: { onlyChangedKeys: ... } }.
- * Only supplied keys are written; `null` clears a value. Canonical user fields
- * (email/roomNumber/flatNumber/name) are rejected by validation.
+ * Manager/supervisor: partial edit of office-managed fields.
+ * Body: { section: 'personal'|'academic', fields: { onlyChangedKeys: ... } }.
+ * `personal` accepts passport fields; `academic` accepts التقدير (grade);
+ * room/flat/phone are written to the canonical user doc. Student-owned fields
+ * and canonical account fields are rejected. `null` clears a value.
  */
 router.patch("/:userId/details", verifyUser, isManagerOrSupervisor, async (req, res) => {
   const { userId } = req.params;
@@ -94,17 +95,24 @@ router.patch("/:userId/details", verifyUser, isManagerOrSupervisor, async (req, 
   const input =
     fields && typeof fields === "object" && !Array.isArray(fields) ? fields : {};
 
-  // Strict field-level ownership: office roles may only touch office-managed
-  // passport fields (detail collections) or canonical room/flat/phone (user doc).
+  // Strict field-level ownership: passport fields live in `personal`, التقدير
+  // (grade) lives in `academic`, and room/flat/phone live on the canonical user.
+  const detailFields =
+    section === "personal"
+      ? PASSPORT_FIELDS
+      : section === "academic"
+        ? ["grade"]
+        : [];
+  const allowedFields = [...detailFields, ...OFFICE_USER_FIELDS];
   const suppliedFields = Object.keys(input);
   const forbidden = suppliedFields.filter(
-    (field) => !OFFICE_EDITABLE_FIELDS.includes(field),
+    (field) => !allowedFields.includes(field),
   );
-  if (section !== "personal" || forbidden.length > 0) {
+  if (detailFields.length === 0 || forbidden.length > 0) {
     return res.status(403).json({
       error: "Forbidden",
       message:
-        "Supervisors and managers may only edit office-managed fields (passport number/expiry, iqama expiry, room number, flat number, phone). Student-owned sections are edited by the student.",
+        "Supervisors and managers may only edit office-managed fields (passport number/expiry, iqama expiry, التقدير/grade, room number, flat number, phone). Student-owned fields are edited by the student.",
     });
   }
   if (suppliedFields.length === 0) {
@@ -118,7 +126,7 @@ router.patch("/:userId/details", verifyUser, isManagerOrSupervisor, async (req, 
   );
   const { value: userValues, errors: userErrors } = validateOfficeUserFields(input);
   const { value: detailValues, errors: detailErrors } = validatePartialSection(
-    "personal",
+    section,
     detailInput,
     { actorRole: req.user.role },
   );
@@ -128,7 +136,7 @@ router.patch("/:userId/details", verifyUser, isManagerOrSupervisor, async (req, 
   try {
     let saved = null;
     if (Object.keys(detailValues).length > 0) {
-      saved = (await patchStudentSection(userId, "personal", detailValues)).section;
+      saved = (await patchStudentSection(userId, section, detailValues)).section;
     }
     if (Object.keys(userValues).length > 0) {
       await updateUserOfficeFields(userId, userValues);

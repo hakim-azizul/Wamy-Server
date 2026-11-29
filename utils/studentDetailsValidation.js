@@ -9,9 +9,12 @@ export const PASSPORT_FIELDS = Object.freeze([
 /** Canonical `user` fields that office roles may edit (room / flat / phone). */
 export const OFFICE_USER_FIELDS = Object.freeze(["roomNumber", "flatNumber", "phone"]);
 
-/** Fields supervisors/managers may edit: passport details + canonical user contact fields. */
+/** Detail-collection fields owned by the office: passport details + academic التقدير (grade). */
+export const OFFICE_DETAIL_FIELDS = Object.freeze([...PASSPORT_FIELDS, "grade"]);
+
+/** Fields supervisors/managers may edit: office detail fields + canonical user contact fields. */
 export const OFFICE_EDITABLE_FIELDS = Object.freeze([
-  ...PASSPORT_FIELDS,
+  ...OFFICE_DETAIL_FIELDS,
   ...OFFICE_USER_FIELDS,
 ]);
 
@@ -135,14 +138,13 @@ function validatePersonal(body, errors, { canEditPassport }) {
   return value;
 }
 
-function validateAcademic(body, errors) {
-  return {
+function validateAcademic(body, errors, { canEditGrade } = {}) {
+  const value = {
     universityName: readString(body, "universityName", errors),
     faculty: readString(body, "faculty", errors),
     department: readString(body, "department", errors),
     currentLevel: readEnum(body, "currentLevel", errors),
     currentSemester: readString(body, "currentSemester", errors),
-    grade: readString(body, "grade", errors),
     progressSystem: readEnum(body, "progressSystem", errors),
     completedCredits: readNumber(body, "completedCredits", errors),
     remainingCredits: readNumber(body, "remainingCredits", errors),
@@ -151,6 +153,12 @@ function validateAcademic(body, errors) {
     academicAdvisor: readNullableText(body, "academicAdvisor", errors),
     graduationProject: readNullableText(body, "graduationProject", errors),
   };
+  // التقدير is office-owned: students never write it and may save with it unset.
+  if (canEditGrade) {
+    const grade = readString(body, "grade", errors, { required: false });
+    if (grade !== undefined) value.grade = grade;
+  }
+  return value;
 }
 
 function validateSkills(body, errors) {
@@ -189,14 +197,17 @@ export function validateSection(section, body, { actorRole } = {}) {
   if (!VALIDATORS[section]) {
     return { value: null, errors: [`Unknown section '${section}'.`] };
   }
-  const options = { canEditPassport: actorRole !== "student" };
+  const options = {
+    canEditPassport: actorRole !== "student",
+    canEditGrade: actorRole !== "student",
+  };
   const value = VALIDATORS[section](body ?? {}, errors, options);
   return { value, errors };
 }
 
 /**
  * Partial-update validation (office roles). Untouched fields are preserved;
- * `null` clears a value. Passport fields require an office role via `actorRole`.
+ * `null` clears a value. Passport + التقدير (grade) require an office role via `actorRole`.
  */
 const FIELD_KINDS = {
   personal: {
@@ -307,7 +318,7 @@ export function validatePartialSection(section, fields, { actorRole } = {}) {
       errors.push(`${field} belongs to the user record and cannot be edited here.`);
       continue;
     }
-    if (PASSPORT_FIELDS.includes(field) && actorRole === "student") {
+    if (OFFICE_DETAIL_FIELDS.includes(field) && actorRole === "student") {
       errors.push(`${field} can only be changed by a supervisor or manager.`);
       continue;
     }
